@@ -183,7 +183,18 @@ local BossAlert = {
 -- ข้อมูลเรดปกติ (Normal Raids: แมพ 1 Event, แมพ 13 - 22)
 -- ====================================================================
 local NORMAL_RAID_LIST = {
-    { name = "Map 1: Vampire Event",      mapId = 50001, raidMapId = 50403, isEvent = true, eventRaidId = 937102 },
+    { name = "Map 1", mapId = 50001, raidMapId = 50101, baseId = 930000, validRaidMin = 930001, validRaidMax = 930010 },
+    { name = "Map 2: Level Grinding Cavern", mapId = 50002, raidMapId = 50102, baseId = 930010, validRaidMin = 930011, validRaidMax = 930020 },
+    { name = "Map 3: Shadow Castle", mapId = 50003, raidMapId = 50103, baseId = 930020, validRaidMin = 930021, validRaidMax = 930030 },
+    { name = "Map 4", mapId = 50004, raidMapId = 50104, baseId = 930030, validRaidMin = 930031, validRaidMax = 930040 },
+    { name = "Map 5: Demon Castle -Tier 1", mapId = 50005, raidMapId = 50105, baseId = 930040, validRaidMin = 930041, validRaidMax = 930050 },
+    { name = "Map 6", mapId = 50006, raidMapId = 50106, baseId = 930050, validRaidMin = 930051, validRaidMax = 930060 },
+    { name = "Map 7", mapId = 50007, raidMapId = 50107, baseId = 930060, validRaidMin = 930061, validRaidMax = 930070 },
+    { name = "Map 8: Ant Island", mapId = 50008, raidMapId = 50108, baseId = 930070, validRaidMin = 930071, validRaidMax = 930080 },
+    { name = "Map 9: Land of Giants", mapId = 50009, raidMapId = 50109, baseId = 930080, validRaidMin = 930081, validRaidMax = 930090 },
+    { name = "Map 10", mapId = 50010, raidMapId = 50110, baseId = 930090, validRaidMin = 930091, validRaidMax = 930100 },
+    { name = "Map 11", mapId = 50011, raidMapId = 50111, baseId = 930100, validRaidMin = 930101, validRaidMax = 930110 },
+    { name = "Map 12: Kamish's Demise", mapId = 50012, raidMapId = 50112, baseId = 930110, validRaidMin = 930111, validRaidMax = 930120 },
     { name = "Map 13: Lava Hell",          mapId = 50013, raidMapId = 50113, baseId = 930120, validRaidMin = 930121, validRaidMax = 930130 },
     { name = "Map 14: Illusory World",     mapId = 50014, raidMapId = 50114, baseId = 930130, validRaidMin = 930131, validRaidMax = 930140 },
     { name = "Map 15: Inferno Altar",      mapId = 50015, raidMapId = 50115, baseId = 930140, validRaidMin = 930141, validRaidMax = 930150 },
@@ -194,6 +205,7 @@ local NORMAL_RAID_LIST = {
     { name = "Map 20: DB Wasteland",       mapId = 50020, raidMapId = 50120, baseId = 930190, validRaidMin = 930191, validRaidMax = 930200 },
     { name = "Map 21: Cursed City",        mapId = 50021, raidMapId = 50121, baseId = 930200, validRaidMin = 930201, validRaidMax = 930210 },
     { name = "Map 22: Subway Station",     mapId = 50022, raidMapId = 50122, baseId = 930210, validRaidMin = 930211, validRaidMax = 930220 },
+    { name = "Event: Christmas",    mapId = 50001, isEvent = true, eventRaidId = 937103 },
 }
 
 -- ====================================================================
@@ -249,7 +261,7 @@ local autoStartOnJoin = false -- รอให้ผู้ใช้กด Start �
 
 -- สถานะการทำงาน
 local raidTypeIndex = 1       -- 1 = ⚔️ Normal Raid, 2 = 🗼 Ascension Tower, 3 = 💎 Asc + Rune Queue
-local selectedNormalIndex = 10 -- เริ่มต้นที่ Normal Map 21: Cursed City
+local selectedNormalIndex = 21 -- เริ่มต้นที่ Normal Map 21: Cursed City
 local selectedAscIndex = 21   -- เริ่มต้นที่ Asc 21: Ashborn+1
 local farmFilterIndex = 1     -- All Mobs
 local ATTACK_INTERVAL = 0.20  -- ความเร็วรอบฟันที่เสถียรที่สุด สอดคล้องกับคูลดาวน์เซิร์ฟเวอร์
@@ -1144,7 +1156,7 @@ local function isEventRaidMap1()
     end
 
     -- 3. เช็คจากตัวเลือกของ Hub (เมื่อตั้งค่าไว้ที่ Normal Raid แมพ 1: Vampire Event)
-    if isRaidRunning and raidTypeIndex == 1 and selectedNormalIndex == 1 then
+    if isRaidRunning and raidTypeIndex == 1 and NORMAL_RAID_LIST[selectedNormalIndex] and NORMAL_RAID_LIST[selectedNormalIndex].isEvent then
         return true
     end
 
@@ -1358,7 +1370,7 @@ local function getSafeReturnMapId()
     -- 1. จาก fromMapId ของ RaidsManager (ถ้ามีค่า ปลอดภัย และไม่ใช่แมพเรด)
     if RaidsManager and RaidsManager.raidsMapInfo then
         local fMap = RaidsManager.raidsMapInfo.fromMapId
-        if fMap and fMap > 0 and fMap ~= 50302 and fMap ~= 50403 and (fMap < 50100 or fMap > 50200) then
+        if fMap and fMap > 0 and fMap ~= 50302 and fMap ~= 50403 and (fMap < 50100 or fMap > 50299) then
             return fMap
         end
     end
@@ -2270,11 +2282,33 @@ function OPT.keyMap(map, convert)
     return out
 end
 
+OPT.redTries = {}
+local function redKey(g) return tostring(g.raidId) .. "@" .. tostring(g.endTime) end
+
+function OPT.countRedTry(g)
+    OPT.redTries[redKey(g)] = (OPT.redTries[redKey(g)] or 0) + 1
+end
+
+-- Red gate terbuka dengan tier yang dicentang; maksimal 2x percobaan per gate
+function OPT.pickRedGate(gates, tiers)
+    local best, bestOffset = nil, 0
+    for _, g in ipairs(gates) do
+        if g.red and g.mapId and g.raidId > 930000 and g.raidId <= 930220 and (OPT.redTries[redKey(g)] or 0) < 2 then
+            local offset = (g.raidId - 930001) % 10 + 1
+            if tiers[offset] and offset > bestOffset then
+                best, bestOffset = g, offset
+            end
+        end
+    end
+    return best
+end
+
 local function saveBotState(isAutoResume)
     local state = {
         autoResume = isAutoResume or false,
         raidTypeIndex = raidTypeIndex,
-        selectedNormalIndex = selectedNormalIndex,
+        selectedNormalMap = selectedNormalIndex,
+        redFirst = OPT.redFirst == true,
         selectedAscIndex = selectedAscIndex,
         autoRejoinIndex = autoRejoinIndex,
         selectedNormalTiers = selectedNormalTiers,
@@ -2325,7 +2359,14 @@ local function loadBotState()
             if rt < 1 or rt > 3 then rt = 1 end
             raidTypeIndex = rt
         end
-        if state.selectedNormalIndex then selectedNormalIndex = state.selectedNormalIndex end
+        -- [PATCH] simpanan lama: index 2..11 = map 13..22
+        local oldIdx = tonumber(state.selectedNormalIndex)
+        if tonumber(state.selectedNormalMap) then
+            selectedNormalIndex = tonumber(state.selectedNormalMap)
+        elseif oldIdx then
+            selectedNormalIndex = oldIdx >= 2 and oldIdx + 11 or #NORMAL_RAID_LIST
+        end
+        OPT.redFirst = state.redFirst == true
         if state.selectedAscIndex then selectedAscIndex = state.selectedAscIndex end
         if state.autoRejoinIndex then autoRejoinIndex = state.autoRejoinIndex end
         if state.selectedNormalTiers then selectedNormalTiers = state.selectedNormalTiers end
@@ -2522,12 +2563,12 @@ local function teleportToMap(targetMapId)
     ensureManagers()
     if MapManager and MapManager.currentMapData and MapManager.currentMapData.mapSlotInfo then
         local currentMapId = MapManager.currentMapData.mapSlotInfo.mapId
-        if currentMapId and currentMapId >= 50001 and currentMapId <= 50030 and currentMapId ~= 50302 and currentMapId ~= 50403 and (currentMapId < 50100 or currentMapId > 50200) then
+        if currentMapId and currentMapId >= 50001 and currentMapId <= 50030 and currentMapId ~= 50302 and currentMapId ~= 50403 and (currentMapId < 50100 or currentMapId > 50299) then
             lastMainMapId = currentMapId
         end
 
-        local isInsideRaid = (currentMapId == 50302 or currentMapId == 50403 or (currentMapId >= 50100 and currentMapId <= 50200))
-        if isInsideRaid and (not targetMapId or targetMapId == 0 or targetMapId == 50302 or targetMapId == 50403 or (targetMapId >= 50100 and targetMapId <= 50200)) then
+        local isInsideRaid = (currentMapId == 50302 or currentMapId == 50403 or (currentMapId >= 50100 and currentMapId <= 50299))
+        if isInsideRaid and (not targetMapId or targetMapId == 0 or targetMapId == 50302 or targetMapId == 50403 or (targetMapId >= 50100 and targetMapId <= 50299)) then
             targetMapId = getSafeReturnMapId()
         end
 
@@ -4656,7 +4697,7 @@ do
         if isRaidRunning then return true end
         if RaidsManager and RaidsManager.raidsMapInfo then return true end
         local curId = getCurMapIdSafe()
-        if curId == 50302 or curId == 50403 or (curId and curId >= 50100 and curId <= 50200) then
+        if curId == 50302 or curId == 50403 or (curId and curId >= 50100 and curId <= 50299) then
             return true
         end
         return false
@@ -7502,7 +7543,7 @@ local function autoRaidLoop()
         local isInsideRaidNow = (currentMap == mapCfg.raidMapId) 
             or (currentMap == 50302) 
             or (currentMap == 50403) 
-            or (currentMap and currentMap >= 50100 and currentMap <= 50200) 
+            or (currentMap and currentMap >= 50100 and currentMap <= 50299) 
             or (RaidsManager and RaidsManager.raidsMapInfo and RaidsManager.raidsMapInfo.mapId and RaidsManager.raidsMapInfo.mapId > 0)
 
         if not isInsideRaidNow then
@@ -7517,7 +7558,7 @@ local function autoRaidLoop()
                     local rId = tonumber(info.raidId)
                     local mId = tonumber(info.mapId)
                     if rId then
-                        table.insert(openGates, { raidId = rId, mapId = mId })
+                        table.insert(openGates, { raidId = rId, mapId = mId, red = info.isRedGate == true, endTime = info.endTime })
                     end
                 end
             end
@@ -7538,12 +7579,14 @@ local function autoRaidLoop()
                             local exists = false
                             for _, g in ipairs(openGates) do
                                 if g.raidId == rId then
+                                    g.red = g.red or r.isRedGate == true
+                                    g.endTime = g.endTime or r.endTime
                                     exists = true
                                     break
                                 end
                             end
                             if not exists then
-                                table.insert(openGates, { raidId = rId, mapId = mId })
+                                table.insert(openGates, { raidId = rId, mapId = mId, red = r.isRedGate == true, endTime = r.endTime })
                             end
                         end
                     end
@@ -7556,9 +7599,14 @@ local function autoRaidLoop()
             local pendingAscPlan = nil
             local activeTiers = getCurrentSelectedTiers()
 
-            if mapCfg.isEvent then
+            local redGate = raidTypeIndex == 1 and OPT.redFirst and OPT.pickRedGate(openGates, activeTiers)
+            if redGate then
+                targetRaidId, targetMapId = redGate.raidId, redGate.mapId
+                if currentMap == targetMapId then OPT.countRedTry(redGate) end
+            elseif mapCfg.isEvent then
                 for _, g in ipairs(openGates) do
-                    if g.raidId == mapCfg.eventRaidId then
+                    -- ID cocok, atau raid event lain di map 1 (rentang 937100-937199)
+                    if g.raidId == mapCfg.eventRaidId or (g.mapId == 50001 and g.raidId >= 937100 and g.raidId < 937200) then
                         targetRaidId = g.raidId
                         targetMapId = g.mapId or 50001
                         break
@@ -7778,7 +7826,7 @@ local function autoRaidLoop()
                 local inRaid = (mapNow == mapCfg.raidMapId) 
                     or (mapNow == 50302) 
                     or (mapNow == 50403) 
-                    or (mapNow and mapNow >= 50100 and mapNow <= 50200) 
+                    or (mapNow and mapNow >= 50100 and mapNow <= 50299) 
                     or (RaidsManager and RaidsManager.raidsMapInfo and RaidsManager.raidsMapInfo.mapId and RaidsManager.raidsMapInfo.mapId > 0)
                 if inRaid and MapManager.IsLoadFinish then
                     break
@@ -7786,6 +7834,7 @@ local function autoRaidLoop()
             end
         else
             -- [Step 3] อยู่ในดันเจี้ยนเรด (Normal, Event หรือ Ascension): ลุยตีบอสทันที
+            local raidMapNow = currentMap
             if hideDropsEnabled then applyDropVisibility() end
             RaidStatusLabel.Text = "Status: Locating Boss / Enemies..."
 
@@ -7838,7 +7887,7 @@ local function autoRaidLoop()
 
                 -- ตรวจสอบว่ายังอยู่ในแมพเรดหรือไม่ (ไม่หลุดหรือออกจากเรดก่อนกำหนด)
                 local currentMapNow = MapManager and MapManager.currentMapData and MapManager.currentMapData.mapSlotInfo and MapManager.currentMapData.mapSlotInfo.mapId
-                if currentMapNow ~= mapCfg.raidMapId then
+                if currentMapNow ~= raidMapNow then
                     break
                 end
 
@@ -8031,7 +8080,7 @@ local function autoRaidLoop()
                     local exitAttempts = 0
                     while isRaidRunning do
                         local nowMap = MapManager and MapManager.currentMapData and MapManager.currentMapData.mapSlotInfo and MapManager.currentMapData.mapSlotInfo.mapId
-                        if nowMap ~= mapCfg.raidMapId and MapManager and MapManager.IsLoadFinish then
+                        if nowMap ~= raidMapNow and MapManager and MapManager.IsLoadFinish then
                             break
                         end
 
@@ -8479,9 +8528,17 @@ local function setupRadar()
         local mapNo = mapId and mapId >= 50001 and mapId <= 50022 and (mapId - 50000) or nil
         local mapRow = mapId and cfgRow("Map", mapId)
         local mapName = mapRow and mapRow.MapName and tostring(mapRow.MapName) or ("Map " .. tostring(mapNo or mapId or "?"))
-        local isAsc = cfgMap == 50302 or (g.raidId > 935000 and g.raidId <= 937210)
-        local isEvent = not isAsc and (not mapNo or mapNo == 1 and g.raidId < 930000)
+        local isEvent = g.raw.isStatic == true or (g.raidId >= 937100 and g.raidId < 937200)
+        local isAsc = not isEvent and (cfgMap == 50302 or (g.raidId > 935000 and g.raidId <= 937210))
+        isEvent = isEvent or (not isAsc and not mapNo)
+        if row and row.NameText then
+            mapName = tostring(row.NameText):gsub("%s*%b[]%s*$", "")
+        elseif isEvent then
+            mapName = tostring(g.raw.spawnName or mapName)
+        end
         local tier = isAsc and ("Grade " .. tostring(row and row.Grade or "?")) or tierName(g.raidId, mapId, row)
+        if row and row.NameText then tier = tostring(row.NameText):match("(%b[])%s*$") or tier end
+        if isEvent then tier = "" end
         local seen = mapNo and redSeen[mapNo]
         local red = flaggedRed(g.raw)
             or (seen ~= nil and os.time() - seen.at <= CFG.redSeenTtl and (seen.tier == nil or seen.tier == tier))
@@ -8556,12 +8613,12 @@ local function setupRadar()
         Text = "📡 Radar", Font = Enum.Font.GothamBold, TextSize = 12,
     }, ScreenGui)
     local panel = make("Frame", {
-        Size = UDim2.new(0, 300, 0, 220), Position = UDim2.new(0.5, -150, 0, 40),
+        Size = UDim2.new(0, 300, 0, 250), Position = UDim2.new(0.5, -150, 0, 40),
         BackgroundColor3 = Color3.fromRGB(22, 22, 28), Visible = false, Active = true, Draggable = true,
         ZIndex = 40,
     }, ScreenGui)
     local list = make("ScrollingFrame", {
-        Size = UDim2.new(1, -8, 1, -38), Position = UDim2.new(0, 4, 0, 4),
+        Size = UDim2.new(1, -8, 1, -70), Position = UDim2.new(0, 4, 0, 4),
         BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ZIndex = 41,
     }, panel)
     local dumpBtn = make("TextButton", {
@@ -8569,6 +8626,21 @@ local function setupRadar()
         BackgroundColor3 = Color3.fromRGB(40, 60, 90), TextColor3 = Color3.fromRGB(230, 240, 255),
         Text = "💾 Dump data gate/event", Font = Enum.Font.GothamBold, TextSize = 11, ZIndex = 41,
     }, panel)
+
+    local redBtn = make("TextButton", {
+        Size = UDim2.new(1, -8, 0, 28), Position = UDim2.new(0, 4, 1, -64),
+        BackgroundColor3 = Color3.fromRGB(80, 30, 35), TextColor3 = Color3.fromRGB(255, 220, 220),
+        Font = Enum.Font.GothamBold, TextSize = 11, ZIndex = 41,
+    }, panel)
+    local function redLabel()
+        redBtn.Text = "Auto Raid RED GATE dulu: " .. (OPT.redFirst and "ON" or "OFF")
+    end
+    redLabel()
+    redBtn.MouseButton1Click:Connect(function()
+        OPT.redFirst = not OPT.redFirst
+        redLabel()
+        saveBotState(isRaidRunning)
+    end)
 
     local function render(rows)
         for _, c in ipairs(list:GetChildren()) do
