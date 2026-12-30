@@ -8865,6 +8865,8 @@ local function setupOrnamentRoll()
         if not ok then return nil, "error: " .. tostring(res) end
         local ids = type(res) == "table" and res.ornamentIds
         if type(ids) ~= "table" or next(ids) == nil then
+            dump.lastReject = { response = res == nil and "nil" or res, at = os.time(), machineId = mid }
+            saveDump()
             return nil, "server tidak memberi hasil (tiket habis / ditolak)"
         end
         if not dump.results[tostring(mid)] then
@@ -8893,13 +8895,16 @@ local function setupOrnamentRoll()
         refresh()
         task.spawn(function()
             local done, why, fails = 0, "batas tercapai", 0
+            local interval = DELAYS[delayIdx]   -- naik sendiri kalau server menolak
             while running and not OPT.dead and done < LIMITS[limitIdx] do
                 local ids, err = rollOnce(mid)
                 if not ids then
-                    -- bisa jadi server menolak karena terlalu cepat: tunggu, coba lagi maks. 3x
+                    -- kemungkinan terlalu cepat: perlambat, coba lagi maks. 5x berturut-turut
                     fails = fails + 1
-                    if fails >= 3 then why = err break end
-                    task.wait(1)
+                    if fails >= 5 then why = err break end
+                    interval = math.min(interval + 0.25, 3)
+                    status.Text = string.format("Ditolak, jeda dinaikkan ke %.2f detik...", interval)
+                    task.wait(interval + 0.5)
                     continue
                 end
                 fails = 0
@@ -8914,9 +8919,9 @@ local function setupOrnamentRoll()
                     end
                 end
                 render()
-                status.Text = "Roll " .. done .. "/" .. LIMITS[limitIdx]
+                status.Text = string.format("Roll %d/%d (jeda %.2f)", done, LIMITS[limitIdx], interval)
                 if hit then why = "DAPAT " .. hit break end
-                task.wait(DELAYS[delayIdx])
+                task.wait(interval)
             end
             if not running then why = "dihentikan" end
             running = false
