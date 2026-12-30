@@ -8724,3 +8724,213 @@ local function setupRadar()
 end
 setupRadar()
 end
+
+-- ====================================================================
+-- [PATCH] Auto roll mesin Ornamen di tab Gulung
+-- Sumber: rekaman in-game 2026-12-31: RerollOrnament, args {machineId, isAuto=false},
+-- hasil .ornamentIds. Terlihat untuk machineId 400001,400002,400003,400004,400007.
+-- ====================================================================
+do
+local function setupOrnamentRoll()
+    local PROTOCOL, DUMP = "RerollOrnament", "7Z-ornamen-data.json"
+    local LIMITS, DELAYS = { 10, 100, 500, 1000 }, { 0.5, 1, 2 }
+    local machines, machineId = {}, nil
+    local running, stopOnNew = false, true
+    local limitIdx, delayIdx = 1, 2
+    local oldSend, rows = nil, {}
+    local dump = { configName = nil, rows = {}, results = {} }
+
+    local function jsonSafe(v, depth)
+        local t = type(v)
+        if t == "string" or t == "boolean" then return v end
+        if t == "number" then
+            if v ~= v or v == math.huge or v == -math.huge then return tostring(v) end
+            return v
+        end
+        if t == "table" and depth < 7 then
+            local out = {}
+            for k, x in pairs(v) do out[tostring(k)] = jsonSafe(x, depth + 1) end
+            return out
+        end
+        return tostring(v)
+    end
+    local function saveDump()
+        pcall(function() writefile(DUMP, HttpService:JSONEncode(jsonSafe(dump, 0))) end)
+    end
+
+    local function make(class, y, h, text)
+        local o = Instance.new(class)
+        o.Size, o.Position = UDim2.new(1, -6, 0, h), UDim2.new(0, 0, 0, y)
+        o.BackgroundColor3, o.TextColor3 = Color3.fromRGB(35, 45, 60), Color3.fromRGB(230, 235, 250)
+        o.Font, o.TextSize, o.TextWrapped, o.Text = Enum.Font.GothamBold, 10, true, text
+        o.Parent = PageQuirk
+        return o
+    end
+    make("TextLabel", 242, 18, "🎰 Auto Roll Mesin (Hiasan / Ornamen / Berkat)")
+    local machineLabel = make("TextLabel", 262, 30, "")
+    local status = make("TextLabel", 294, 30, "Roll 1x di mesin game untuk mendeteksinya.")
+    local newBtn = make("TextButton", 326, 24, "")
+    local limitBtn = make("TextButton", 353, 24, "")
+    local delayBtn = make("TextButton", 380, 24, "")
+    local startBtn = make("TextButton", 407, 30, "")
+
+    local function refresh()
+        machineLabel.Text = machineId and ("Mesin terdeteksi: " .. machineId) or "Mesin: belum terdeteksi"
+        newBtn.Text = "Stop kalau item BARU muncul: " .. (stopOnNew and "ON" or "OFF")
+        limitBtn.Text = "Maksimal roll: " .. LIMITS[limitIdx]
+        delayBtn.Text = "Jeda: " .. DELAYS[delayIdx] .. " detik"
+        startBtn.Text = running and "STOP ROLL" or "START ROLL"
+        startBtn.BackgroundColor3 = running and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(200, 50, 50)
+    end
+
+    local function addItem(m, id, name)
+        if m.items[id] then return false end
+        m.items[id] = { name = name or ("ID " .. id), got = 0 }
+        table.insert(m.order, id)
+        table.sort(m.order)
+        return true
+    end
+
+    local function render()
+        for _, b in ipairs(rows) do b:Destroy() end
+        rows = {}
+        local m = machines[machineId]
+        local count = m and #m.order or 0
+        for i = 1, count do
+            local id = m.order[i]
+            local b = make("TextButton", 442 + (i - 1) * 26, 24, string.format("%s%s (dapat %d)",
+                m.targets[id] and "[TARGET] " or "", m.items[id].name, m.items[id].got))
+            if m.targets[id] then b.BackgroundColor3 = Color3.fromRGB(40, 90, 50) end
+            b.MouseButton1Click:Connect(function()
+                m.targets[id] = not m.targets[id] or nil
+                render()
+            end)
+            rows[i] = b
+        end
+        PageQuirk.CanvasSize = UDim2.new(0, 0, 0, 446 + count * 26)
+    end
+
+    -- Nama item: hanya dari ModuleScript config yang benar-benar ada dan baris yang memuat machineId ini
+    local function loadNames(m, mid)
+        pcall(function()
+            for _, mod in ipairs(ReplicatedStorage:GetDescendants()) do
+                if mod:IsA("ModuleScript") and mod.Name:lower():find("ornament", 1, true) then
+                    local ok, cfg = pcall(ConfigManager.GetConfig, mod.Name)
+                    for key, row in pairs(ok and cfg and cfg.data or {}) do
+                        local id = tonumber(row.Id) or tonumber(key)
+                        local same = false
+                        for _, v in pairs(row) do
+                            if tonumber(v) == mid then same = true end
+                        end
+                        if same and id and id >= 410000 and id < 420000 then
+                            local label = row.Name or row.NameText or row.name
+                            addItem(m, id, label and tostring(label) or nil)
+                            dump.configName = mod.Name
+                            dump.rows[tostring(id)] = row
+                        end
+                    end
+                end
+            end
+        end)
+    end
+
+    local function select(mid)
+        if not machines[mid] then
+            machines[mid] = { items = {}, order = {}, targets = {} }
+            loadNames(machines[mid], mid)
+            saveDump()
+        end
+        machineId = mid
+        refresh()
+        render()
+    end
+
+    local function rollOnce(mid)
+        local ok, res = pcall(oldSend, PROTOCOL, { machineId = mid, isAuto = false })
+        if not ok then return nil, "error: " .. tostring(res) end
+        local ids = type(res) == "table" and res.ornamentIds
+        if type(ids) ~= "table" or next(ids) == nil then
+            return nil, "server tidak memberi hasil (tiket habis / ditolak)"
+        end
+        if not dump.results[tostring(mid)] then
+            dump.results[tostring(mid)] = res
+            saveDump()
+        end
+        return ids
+    end
+
+    startBtn.MouseButton1Click:Connect(function()
+        if running then
+            running = false
+            return refresh()
+        end
+        local mid = machineId
+        local m = machines[mid]
+        if not (m and oldSend) then
+            status.Text = "Roll 1x dulu di mesin game."
+            return
+        end
+        if next(m.targets) == nil and not stopOnNew then
+            status.Text = "Pilih target dulu atau nyalakan stop item baru."
+            return
+        end
+        running = true
+        refresh()
+        task.spawn(function()
+            local done, why = 0, "batas tercapai"
+            while running and not OPT.dead and done < LIMITS[limitIdx] do
+                local ids, err = rollOnce(mid)
+                if not ids then why = err break end
+                done = done + 1
+                local hit = nil
+                for _, raw in pairs(ids) do
+                    local id = tonumber(raw)
+                    if id then
+                        local isNew = addItem(m, id)
+                        m.items[id].got = m.items[id].got + 1
+                        if m.targets[id] or (stopOnNew and isNew) then hit = m.items[id].name end
+                    end
+                end
+                render()
+                status.Text = "Roll " .. done .. "/" .. LIMITS[limitIdx]
+                if hit then why = "DAPAT " .. hit break end
+                task.wait(DELAYS[delayIdx])
+            end
+            if not running then why = "dihentikan" end
+            running = false
+            refresh()
+            status.Text = "Selesai " .. done .. " roll: " .. why
+        end)
+    end)
+    newBtn.MouseButton1Click:Connect(function() stopOnNew = not stopOnNew refresh() end)
+    limitBtn.MouseButton1Click:Connect(function() limitIdx = limitIdx % #LIMITS + 1 refresh() end)
+    delayBtn.MouseButton1Click:Connect(function() delayIdx = delayIdx % #DELAYS + 1 refresh() end)
+    refresh()
+    render()
+
+    -- Deteksi mesin: baca machineId saat game sendiri mengirim roll
+    task.spawn(function()
+        while not OPT.dead and not oldSend do
+            ensureManagers()
+            if ProtocolManager and ProtocolManager.SendMessage then
+                local original = ProtocolManager.SendMessage
+                oldSend = original
+                ProtocolManager.SendMessage = function(name, ...)
+                    local arg = ...
+                    if name == PROTOCOL and not running and not OPT.dead and type(arg) == "table" and arg.machineId then
+                        task.spawn(select, arg.machineId)
+                    end
+                    return original(name, ...)
+                end
+                ScreenGui.Destroying:Connect(function()
+                    running = false
+                    ProtocolManager.SendMessage = original
+                end)
+            else
+                task.wait(2)
+            end
+        end
+    end)
+end
+setupOrnamentRoll()
+end
