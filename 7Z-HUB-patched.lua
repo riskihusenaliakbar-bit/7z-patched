@@ -8733,10 +8733,10 @@ end
 do
 local function setupOrnamentRoll()
     local PROTOCOL, DUMP = "RerollOrnament", "7Z-ornamen-data.json"
-    local LIMITS, DELAYS = { 10, 100, 500, 1000 }, { 0.5, 1, 2 }
+    local LIMITS, DELAYS = { 10, 100, 500, 1000 }, { 0.08, 0.15, 0.4, 1 }
     local machines, machineId = {}, nil
     local running, stopOnNew = false, true
-    local limitIdx, delayIdx = 1, 2
+    local limitIdx, delayIdx = 1, 1
     local oldSend, rows = nil, {}
     local dump = { configName = nil, rows = {}, results = {} }
 
@@ -8791,15 +8791,30 @@ local function setupOrnamentRoll()
         return true
     end
 
+    local function rowText(m, id)
+        return string.format("%s%s (dapat %d)", m.targets[id] and "[TARGET] " or "", m.items[id].name, m.items[id].got)
+    end
+
+    local shownKey = nil
     local function render()
+        local cur = machines[machineId]
+        local key = tostring(machineId) .. ":" .. (cur and #cur.order or 0)
+        if key == shownKey then
+            for i, b in ipairs(rows) do
+                local id = cur.order[i]
+                b.Text = rowText(cur, id)
+                b.BackgroundColor3 = cur.targets[id] and Color3.fromRGB(40, 90, 50) or Color3.fromRGB(35, 45, 60)
+            end
+            return
+        end
+        shownKey = key
         for _, b in ipairs(rows) do b:Destroy() end
         rows = {}
         local m = machines[machineId]
         local count = m and #m.order or 0
         for i = 1, count do
             local id = m.order[i]
-            local b = make("TextButton", 442 + (i - 1) * 26, 24, string.format("%s%s (dapat %d)",
-                m.targets[id] and "[TARGET] " or "", m.items[id].name, m.items[id].got))
+            local b = make("TextButton", 442 + (i - 1) * 26, 24, rowText(m, id))
             if m.targets[id] then b.BackgroundColor3 = Color3.fromRGB(40, 90, 50) end
             b.MouseButton1Click:Connect(function()
                 m.targets[id] = not m.targets[id] or nil
@@ -8877,10 +8892,17 @@ local function setupOrnamentRoll()
         running = true
         refresh()
         task.spawn(function()
-            local done, why = 0, "batas tercapai"
+            local done, why, fails = 0, "batas tercapai", 0
             while running and not OPT.dead and done < LIMITS[limitIdx] do
                 local ids, err = rollOnce(mid)
-                if not ids then why = err break end
+                if not ids then
+                    -- bisa jadi server menolak karena terlalu cepat: tunggu, coba lagi maks. 3x
+                    fails = fails + 1
+                    if fails >= 3 then why = err break end
+                    task.wait(1)
+                    continue
+                end
+                fails = 0
                 done = done + 1
                 local hit = nil
                 for _, raw in pairs(ids) do
