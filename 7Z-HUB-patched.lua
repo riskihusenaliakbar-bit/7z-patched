@@ -6459,6 +6459,7 @@ end)
 local function autoFarmMapLoop()
     removeSafePlatform()
     local lastSeenGuids = {}
+    local countedKills = {} -- [PATCH] guid yang sudah dihitung oleh deteksi targetDied
     local candidateIndex = 1
     local lockedFarmGuid = nil
     local lockedFarmLastHp = nil
@@ -6539,9 +6540,12 @@ local function autoFarmMapLoop()
 
         if #allEnemies == 0 then
             local deadCount = 0
-            for _ in pairs(lastSeenGuids) do
-                deadCount = deadCount + 1
+            for prevGuid in pairs(lastSeenGuids) do
+                if not countedKills[prevGuid] then
+                    deadCount = deadCount + 1
+                end
             end
+            countedKills = {}
             if deadCount > 0 then
                 mobKillCount = mobKillCount + deadCount
                 updateInfoStats()
@@ -6586,7 +6590,11 @@ local function autoFarmMapLoop()
         local killedThisTick = 0
         for prevGuid, _ in pairs(lastSeenGuids) do
             if not currentAliveGuids[prevGuid] then
-                killedThisTick = killedThisTick + 1
+                if countedKills[prevGuid] then
+                    countedKills[prevGuid] = nil
+                else
+                    killedThisTick = killedThisTick + 1
+                end
             end
         end
         if killedThisTick > 0 then
@@ -6786,8 +6794,11 @@ local function autoFarmMapLoop()
         end
 
         if targetDied then
-            mobKillCount = mobKillCount + 1
-            updateInfoStats()
+            if not countedKills[guid] then
+                countedKills[guid] = true
+                mobKillCount = mobKillCount + 1
+                updateInfoStats()
+            end
             lockedFarmGuid = nil
             farmStuckCooldownUntil[guid] = nil
             farmStuckFailCount[guid] = nil
@@ -8173,22 +8184,17 @@ local function autoRaidLoop()
 
                     -- 4. ส่ง Packet ดาเมจอาวุธของผู้เล่นและกดตีพื้นฐาน / ปล่อย Angry Skill ทันใจ
                     local attackPacket = { attackEnemyGUID = guid, autoClickEnemyGUID = guid }
-                    if Remotes and Remotes.PlayerClickAttack then
-                        Remotes.PlayerClickAttack:FireServer(attackPacket)
-                    end
-                    if Remotes and Remotes.PlayerClickAttackSkill then
-                        Remotes.PlayerClickAttackSkill:FireServer(attackPacket)
-                    end
-                    pcall(function()
-                        if ProtocolManager and ProtocolManager.Protocols then
-                            if ProtocolManager.Protocols.PlayerClickAttack then
-                                ProtocolManager.SendMessage(ProtocolManager.Protocols.PlayerClickAttack.Name, attackPacket)
+                    -- [PATCH] satu kiriman per jenis: protocol game, atau remote langsung kalau protocol tidak ada
+                    for _, key in ipairs({ "PlayerClickAttack", "PlayerClickAttackSkill" }) do
+                        pcall(function()
+                            local proto = ProtocolManager and ProtocolManager.Protocols and ProtocolManager.Protocols[key]
+                            if proto then
+                                ProtocolManager.SendMessage(proto.Name, attackPacket)
+                            elseif Remotes and Remotes[key] then
+                                Remotes[key]:FireServer(attackPacket)
                             end
-                            if ProtocolManager.Protocols.PlayerClickAttackSkill then
-                                ProtocolManager.SendMessage(ProtocolManager.Protocols.PlayerClickAttackSkill.Name, attackPacket)
-                            end
-                        end
-                    end)
+                        end)
+                    end
 
                     -- บังคับฟันดาบและกดปล่อย Weapon Skill / Angry Skill ทันทีเมื่อเกจครบ 5 ฮิต
                     local mainPanel = UIManager and UIManager.panelDict and UIManager.panelDict[UIManager.UIPanelName.MainPanel]
@@ -8739,6 +8745,14 @@ local function setupOrnamentRoll()
     local limitIdx, delayIdx = 1, 1
     local oldSend, rows = nil, {}
     local dump = { configName = nil, rows = {}, results = {} }
+    local TARGET_FILE = "7Z-ornamen-target.json" -- { ["machineId"] = { ornamentId, ... } }
+    local saved = {}
+    pcall(function()
+        if isfile(TARGET_FILE) then
+            local t = HttpService:JSONDecode(readfile(TARGET_FILE))
+            if type(t) == "table" then saved = t end
+        end
+    end)
 
     local function jsonSafe(v, depth)
         local t = type(v)
@@ -8773,6 +8787,7 @@ local function setupOrnamentRoll()
     local limitBtn = make("TextButton", 353, 24, "")
     local delayBtn = make("TextButton", 380, 24, "")
     local startBtn = make("TextButton", 407, 30, "")
+    local pityLabel = make("TextLabel", 441, 26, "")
 
     local function refresh()
         machineLabel.Text = machineId and ("Mesin terdeteksi: " .. machineId) or "Mesin: belum terdeteksi"
@@ -8781,6 +8796,41 @@ local function setupOrnamentRoll()
         delayBtn.Text = "Jeda: " .. DELAYS[delayIdx] .. " detik"
         startBtn.Text = running and "STOP ROLL" or "START ROLL"
         startBtn.BackgroundColor3 = running and Color3.fromRGB(50, 180, 50) or Color3.fromRGB(200, 50, 50)
+    end
+
+    local function pityText(m)
+        local tiers = m and type(m.pity) == "table" and m.pity.tiers
+        if type(tiers) ~= "table" then return "Pity: belum ada data (roll 1x)" end
+        local keys = {}
+        for k in pairs(tiers) do table.insert(keys, k) end
+        table.sort(keys, function(a, b) return (tonumber(a) or 0) < (tonumber(b) or 0) end)
+        local parts = {}
+        for _, k in ipairs(keys) do
+            local t = tiers[k]
+            local cur = type(t) == "table" and tonumber(t.current)
+            local goal = type(t) == "table" and tonumber(t.target)
+            if cur and goal then
+                table.insert(parts, string.format("Pity %s: %d/%d (sisa %d)", tostring(k), cur, goal, math.max(goal - cur, 0)))
+            end
+        end
+        return #parts > 0 and table.concat(parts, "  |  ") or "Pity: format tidak dikenal"
+    end
+
+    -- simpan pity dari respons roll; hanya kalau machineId-nya cocok
+    local function takePity(mid, res)
+        local m = machines[mid]
+        if m and type(res) == "table" and type(res.pity) == "table" and tonumber(res.pity.machineId) == tonumber(mid) then
+            m.pity = res.pity
+            if mid == machineId then pityLabel.Text = pityText(m) end
+        end
+    end
+
+    local function saveTargets(mid)
+        local list = {}
+        for id in pairs(machines[mid].targets) do table.insert(list, id) end
+        table.sort(list)
+        saved[tostring(mid)] = #list > 0 and list or nil
+        pcall(function() writefile(TARGET_FILE, HttpService:JSONEncode(saved)) end)
     end
 
     local function addItem(m, id, name)
@@ -8798,6 +8848,7 @@ local function setupOrnamentRoll()
     local shownKey = nil
     local function render()
         local cur = machines[machineId]
+        pityLabel.Text = pityText(cur)
         local key = tostring(machineId) .. ":" .. (cur and #cur.order or 0)
         if key == shownKey then
             for i, b in ipairs(rows) do
@@ -8814,15 +8865,16 @@ local function setupOrnamentRoll()
         local count = m and #m.order or 0
         for i = 1, count do
             local id = m.order[i]
-            local b = make("TextButton", 442 + (i - 1) * 26, 24, rowText(m, id))
+            local b = make("TextButton", 472 + (i - 1) * 26, 24, rowText(m, id))
             if m.targets[id] then b.BackgroundColor3 = Color3.fromRGB(40, 90, 50) end
             b.MouseButton1Click:Connect(function()
                 m.targets[id] = not m.targets[id] or nil
+                saveTargets(machineId)
                 render()
             end)
             rows[i] = b
         end
-        PageQuirk.CanvasSize = UDim2.new(0, 0, 0, 446 + count * 26)
+        PageQuirk.CanvasSize = UDim2.new(0, 0, 0, 476 + count * 26)
     end
 
     -- Nama item: hanya dari ModuleScript config yang benar-benar ada dan baris yang memuat machineId ini
@@ -8853,6 +8905,14 @@ local function setupOrnamentRoll()
         if not machines[mid] then
             machines[mid] = { items = {}, order = {}, targets = {} }
             loadNames(machines[mid], mid)
+            local list = saved[tostring(mid)]
+            for _, raw in ipairs(type(list) == "table" and list or {}) do
+                local id = tonumber(raw)
+                if id then
+                    addItem(machines[mid], id)
+                    machines[mid].targets[id] = true
+                end
+            end
             saveDump()
         end
         machineId = mid
@@ -8869,6 +8929,7 @@ local function setupOrnamentRoll()
             saveDump()
             return nil, "server tidak memberi hasil (tiket habis / ditolak)"
         end
+        takePity(mid, res)
         if not dump.results[tostring(mid)] then
             dump.results[tostring(mid)] = res
             saveDump()
@@ -8946,6 +9007,10 @@ local function setupOrnamentRoll()
                     local arg = ...
                     if name == PROTOCOL and not running and not OPT.dead and type(arg) == "table" and arg.machineId then
                         task.spawn(select, arg.machineId)
+                        -- teruskan semua nilai balik apa adanya, sambil membaca pity dari roll manual
+                        local result = table.pack(original(name, ...))
+                        takePity(arg.machineId, result[1])
+                        return table.unpack(result, 1, result.n)
                     end
                     return original(name, ...)
                 end
